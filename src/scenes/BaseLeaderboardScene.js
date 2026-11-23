@@ -9,6 +9,7 @@ import { createMenuButton, createText } from '../ui/ui.js';
 import { ButtonTheme } from '../ui/styles/buttonTheme.js';
 import { InputController } from '../systems/InputController.js';
 import { PersonalScores }  from '../systems/PersonalScores.js';
+import { EdgeTrigger }     from '../systems/EdgeTrigger.js';
 
 /**
  * Game-agnostic leaderboard scene.
@@ -36,6 +37,7 @@ export default class BaseLeaderboardScene extends Phaser.Scene {
         this.inputController  = null;
         this.cooldownFrames   = 0;
         this.horizontalCooldown = 0;
+        this._moveXPress      = new EdgeTrigger();
         this.leaderboardData  = [];
         this.viewMode         = 'personal';   // 'global' | 'personal'
         this.contentContainer = null;
@@ -66,6 +68,16 @@ export default class BaseLeaderboardScene extends Phaser.Scene {
         this.previousScene  = data?.from ?? null;
         this.cooldownFrames = 10;
         this.isClosing      = false;
+        this._releaseHeldInput();
+    }
+
+    /**
+     * Left/right switches the view once per press. A key Phaser still thinks is down (its keyup came
+     * while this scene was asleep) or a stick that doesn't rest at centre must not count as a press.
+     */
+    _releaseHeldInput() {
+        this.input.keyboard?.resetKeys?.();
+        this._moveXPress.reset();
     }
 
     /**
@@ -84,6 +96,7 @@ export default class BaseLeaderboardScene extends Phaser.Scene {
         this.events.on('wake', (_sys, data) => {
             this.isClosing      = false;
             this.cooldownFrames = 10;
+            this._releaseHeldInput();
             if (data?.from) this.previousScene = data.from;
         }, this);
 
@@ -440,9 +453,10 @@ export default class BaseLeaderboardScene extends Phaser.Scene {
         }
 
         // Horizontal: switch views
+        const moveXPressed = this._moveXPress.update(this.inputController.moveX !== 0);
         if (this.horizontalCooldown > 0) {
             this.horizontalCooldown--;
-        } else if (this.inputController.moveX !== 0 ||
+        } else if (moveXPressed ||
                    this.inputController.menuTabLeft ||
                    this.inputController.menuTabRight) {
             this.toggleView();
@@ -467,6 +481,7 @@ export default class BaseLeaderboardScene extends Phaser.Scene {
         this.activeScrollPanel = null;
         this.cooldownFrames   = 0;
         this.horizontalCooldown = 0;
+        this._moveXPress.reset();
         this.isClosing        = false;
     }
 }
