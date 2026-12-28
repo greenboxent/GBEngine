@@ -7,6 +7,7 @@ import ModalBase     from '../systems/scene/ModalBase.js';
 import { createMenuButton, createText } from '../ui/ui.js';
 import { InputController } from '../systems/InputController.js';
 import { ensureGooglePlayerName } from '../ui/PlayerNameDialog.js';
+import { googleSignInAvailable } from '../systems/apple.js';
 import { Settings } from '../systems/SettingsManager.js';
 
 /**
@@ -96,24 +97,26 @@ export default class BaseLoginScene extends Phaser.Scene {
         y += Math.max(btnGap, messageText.height + lineH * 0.5);
 
         // Google sign-in
-        createMenuButton(this, cx, y, 'Sign in with Google', async () => {
-            this.statusText?.setText('Signing in...');
-            try {
-                const result = await this._fb?.signInWithGoogle();
-                if (result?.success) {
-                    this.statusText?.setText('Loading your data...');
-                    await ensureGooglePlayerName(this, result.user);
-                    await this._onLoginComplete(result.user);
-                } else {
-                    const msg = result?.error || 'Sign-in failed';
+        if (googleSignInAvailable()) {
+            createMenuButton(this, cx, y, 'Sign in with Google', async () => {
+                this.statusText?.setText('Signing in...');
+                try {
+                    const result = await this._fb?.signInWithGoogle();
+                    if (result?.success) {
+                        this.statusText?.setText('Loading your data...');
+                        await ensureGooglePlayerName(this, result.user);
+                        await this._onLoginComplete(result.user);
+                    } else {
+                        const msg = result?.error || 'Sign-in failed';
+                        this.statusText?.setText(msg.length > 80 ? msg.substring(0, 80) : msg);
+                    }
+                } catch (err) {
+                    const msg = err?.message || String(err);
                     this.statusText?.setText(msg.length > 80 ? msg.substring(0, 80) : msg);
                 }
-            } catch (err) {
-                const msg = err?.message || String(err);
-                this.statusText?.setText(msg.length > 80 ? msg.substring(0, 80) : msg);
-            }
-        }, { fontSize: btnFs, padding: 10 });
-        y += btnGap;
+            }, { fontSize: btnFs, padding: 10 });
+            y += btnGap;
+        }
 
         // Guest — no prompt. Players who want their data to persist across
         // devices/reinstalls claim a name+PIN identity later, from Settings >

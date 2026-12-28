@@ -1,0 +1,41 @@
+# The iOS build every game calls (see IOS.md). Today it compiles for the simulator without signing, to prove the project
+# builds; signing and the TestFlight upload come once the Apple developer account exists.
+name: iOS build
+on:
+  workflow_call:
+    inputs:
+      env:
+        description: dev or prod
+        type: string
+        default: dev
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install packages
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: |
+          # package-lock names GitHub packages by ssh; the public ones are fetched over https
+          git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
+          npm ci
+      - name: Build the web game
+        run: |
+          if [ "${{ inputs.env }}" = "prod" ]; then npx vite build; else npx vite build --mode development; fi
+      - name: Create the iOS project
+        run: |
+          node node_modules/@gamebase/gbengine/scripts/ios-config.mjs "${{ inputs.env }}"
+          npx cap sync ios
+      - name: Compile (simulator, unsigned)
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build \
+            > xcodebuild.log 2>&1 || { grep -nE "error:|warning: .*plugin|BUILD" xcodebuild.log | head -60; tail -40 xcodebuild.log; exit 1; }
+          tail -5 xcodebuild.log

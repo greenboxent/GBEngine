@@ -22,6 +22,7 @@ export { initSession } from './systems/Session.js';                  // guest vs
 export { AccountScopedStore } from './systems/AccountScopedStore.js'; // progress that merges guest -> account, once per account
 export { recordDeviceInfo } from './systems/DeviceInfo.js';           // device model/OS/etc. saved with the account
 export { guarded } from './systems/bootGuard.js';                     // let boot continue past a hung service
+export { isAppleApp, canQuitApp, googleSignInAvailable } from './systems/apple.js'; // what differs in the iPhone / iPad app
 export { detectPlatform, isPlayGamesPC } from './systems/platform.js'; // Play Games on PC: no touch UI + controller bridge
 export { createWebLimit } from './systems/WebLimit.js';               // web demo level limit
 

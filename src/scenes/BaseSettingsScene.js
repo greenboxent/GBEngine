@@ -15,6 +15,7 @@ import { SoundManager } from '../systems/SoundManager.js';
 import { ButtonTheme } from '../ui/styles/buttonTheme.js';
 import GamepadTestPanel from '../ui/GamepadTestPanel.js';
 import { ensureGooglePlayerName } from '../ui/PlayerNameDialog.js';
+import { googleSignInAvailable } from '../systems/apple.js';
 import { showDeleteAccountDialog } from '../ui/DeleteAccountDialog.js';
 import { recordDeviceInfo } from '../systems/DeviceInfo.js';
 
@@ -674,7 +675,7 @@ export default class BaseSettingsScene extends Phaser.Scene {
         }
 
         // ── Google sign-in (signed-out players only), then "or" the name field ─
-        if (provider === 'none' || provider === 'anonymous') {
+        if (googleSignInAvailable() && (provider === 'none' || provider === 'anonymous')) {
             const googleStatus = this.add.text(px, cy + sStep - 12, '', {
                 fontFamily: 'Arial', fontSize: Math.max(13, Math.round(tabFs * 0.75)), color: '#ffaa00',
             }).setOrigin(0.5, 0.5);

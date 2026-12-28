@@ -11,11 +11,12 @@ import { SoundManager } from './SoundManager.js';
 // Ad Unit IDs
 // Replace with production IDs from the AdMob console before release.
 // ---------------------------------------------------------------------------
+const APPLE = Capacitor.getPlatform() === 'ios';
 const AD_UNITS = {
-    // Google's official test interstitial — safe during development
-    interstitial: 'ca-app-pub-3940256099942544/1033173712',
+    // Google's official test interstitial — safe during development (iOS has its own test units)
+    interstitial: APPLE ? 'ca-app-pub-3940256099942544/4411468910' : 'ca-app-pub-3940256099942544/1033173712',
     // Google's official test rewarded video — safe during development
-    rewarded:     'ca-app-pub-3940256099942544/5224354917',
+    rewarded:     APPLE ? 'ca-app-pub-3940256099942544/1712485313' : 'ca-app-pub-3940256099942544/5224354917',
     // ── Production IDs (fill in before release) ──────────────────────────
     // interstitial: 'ca-app-pub-4949919190549446/5448525574',
     // rewarded:     'ca-app-pub-4949919190549446/2567211360',
@@ -171,6 +172,7 @@ class AdServiceClass {
             console.warn('[AdService] consent not granted; ads not initialized');
             return;
         }
+        await this._askToTrack();
         try {
             const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error('AdMob init timeout')), 5000));
             await Promise.race([AdMob.initialize(), timeout]);
@@ -182,6 +184,22 @@ class AdServiceClass {
         } catch (e) {
             // Silently swallowed on browser / non-Android
             console.warn('[AdService] initialize failed (not Android?):', e?.message ?? e);
+        }
+    }
+
+    /**
+     * iOS: ask once for permission to track (App Tracking Transparency) before the ad SDK starts. Ads still show when it
+     * is refused, only less personal ones. Not asked for child-directed games.
+     * @private
+     * @returns {Promise<void>}
+     */
+    async _askToTrack() {
+        if (Capacitor.getPlatform() !== 'ios' || this._childDirected) return;
+        try {
+            const { status } = await AdMob.trackingAuthorizationStatus();
+            if (status === 'notDetermined') await AdMob.requestTrackingAuthorization();
+        } catch (e) {
+            console.warn('[AdService] tracking permission request failed:', e?.message ?? e);
         }
     }
 
