@@ -75,7 +75,8 @@ class FirebaseService {
             const { initializeApp, getApps } = await import('firebase/app');
             const { getDatabase, ref, set, get, query, orderByChild, limitToLast, push, equalTo, update } =
                 await import('firebase/database');
-            const { getAuth, signInAnonymously, onAuthStateChanged } = await import('firebase/auth');
+            const { getAuth, initializeAuth, indexedDBLocalPersistence, signInAnonymously, onAuthStateChanged } =
+                await import('firebase/auth');
 
             this._isNative = !!(window.Capacitor?.isNativePlatform?.());
 
@@ -94,7 +95,13 @@ class FirebaseService {
 
             this.firebaseDB = getDatabase(app);
             this.firebaseFunctions = { ref, set, get, query, orderByChild, limitToLast, push, equalTo, update };
-            this.auth = getAuth(app);
+            // In the iOS app getAuth() never finishes starting (it loads a popup helper the app's web view cannot):
+            // Auth is set up without it there. (A second call on the same Firebase app throws: getAuth returns the first.)
+            if (window.Capacitor?.getPlatform?.() === 'ios' && apps.length === 0) {
+                this.auth = initializeAuth(app, { persistence: indexedDBLocalPersistence });
+            } else {
+                this.auth = getAuth(app);
+            }
 
             // Fallback player ID from localStorage
             this.playerId = localStorage.getItem('playerId');
