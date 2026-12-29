@@ -59,6 +59,11 @@ jobs:
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" CODE_SIGNING_ALLOWED=NO \
             > xcodebuild.log 2>&1 || { grep -nE "error:|BUILD|ARCHIVE" xcodebuild.log | head -60; tail -40 xcodebuild.log; exit 1; }
           tail -5 xcodebuild.log
+          # export only re-signs what already has a signature: without this the embedded SDK frameworks stay unsigned
+          # and Apple refuses the upload
+          app="$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app"
+          for f in "$app"/Frameworks/*; do [ -e "$f" ] && codesign --force --sign - "$f"; done
+          codesign --force --sign - "$app"
       - name: Sign and upload to TestFlight
         if: ${{ inputs.upload }}
         env:
