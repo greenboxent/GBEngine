@@ -44,7 +44,9 @@ export function createSelector(scene, x, y, label, options, currentValue, onChan
     const labelText = scene.add.text(0, 0, label, {
         fontFamily: "Arial",
         fontSize,
-        color
+        color,
+        align: "center",
+        wordWrap: { width: Math.min(340, scene.scale.width - 40) }
     }).setOrigin(0.5);
 
     container.add(labelText);

@@ -19,14 +19,16 @@ export function createText(scene, x, y, text, options = {}) {
     const {
         fontSize = "32px",
         color = "#ffffff",
-        align = "center"
+        align = "center",
+        wordWrap
     } = options;
 
     return scene.add.text(x, y, text, {
         fontFamily: "Arial",
         fontSize,
         color,
-        align
+        align,
+        ...(wordWrap ? { wordWrap } : {})
     })
     .setOrigin(0.5)
     .setScrollFactor(0)

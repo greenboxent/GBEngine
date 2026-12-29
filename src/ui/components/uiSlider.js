@@ -46,7 +46,9 @@ export function createSlider(scene, x, y, label, currentValue, onChange, config 
     const labelText = scene.add.text(0, 0, label, {
         fontFamily: "Arial",
         fontSize,
-        color
+        color,
+        align: "center",
+        wordWrap: { width: sliderWidth + 40 } // a long label takes a second line instead of running off a phone
     }).setOrigin(0.5);
 
     container.add(labelText);
