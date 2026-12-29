@@ -28,4 +28,14 @@ on:
 jobs:
   ios:
     uses: greenboxent/GBEngine/.github/workflows/ios.yml@main
+    with:
+      upload: true            # leave out to only compile
+    secrets:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
 ```
+
+For the upload: register the bundle ID, create the app in App Store Connect, make a Team API key with the **Admin** role, and
+put it in the game repository's Actions secrets under those four names.

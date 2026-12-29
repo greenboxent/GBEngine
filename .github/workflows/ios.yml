@@ -1,5 +1,5 @@
-# The iOS build every game calls (see IOS.md). Today it compiles for the simulator without signing, to prove the project
-# builds; signing and the TestFlight upload come once the Apple developer account exists.
+# The iOS build every game calls (see IOS.md). With upload: false it compiles for the simulator without signing; with
+# upload: true it builds for devices, signs with Apple's cloud signing (an App Store Connect API key) and uploads to TestFlight.
 name: iOS build
 on:
   workflow_call:
@@ -8,6 +8,15 @@ on:
         description: dev or prod
         type: string
         default: dev
+      upload:
+        description: sign and upload to TestFlight
+        type: boolean
+        default: false
+    secrets:
+      ASC_KEY_ID: { required: false }
+      ASC_ISSUER_ID: { required: false }
+      ASC_KEY_P8: { required: false }
+      APPLE_TEAM_ID: { required: false }
 
 jobs:
   build:
@@ -34,8 +43,46 @@ jobs:
           node node_modules/@gamebase/gbengine/scripts/ios-config.mjs "${{ inputs.env }}"
           npx cap sync ios
       - name: Compile (simulator, unsigned)
+        if: ${{ !inputs.upload }}
         run: |
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build \
             > xcodebuild.log 2>&1 || { grep -nE "error:|warning: .*plugin|BUILD" xcodebuild.log | head -60; tail -40 xcodebuild.log; exit 1; }
           tail -5 xcodebuild.log
+
+      # Archived unsigned and signed at export: signing the archive would need a development profile, which Apple only makes
+      # for a team with registered devices. The App Store profile needs none.
+      - name: Build for devices
+        if: ${{ inputs.upload }}
+        run: |
+          xcodebuild archive -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" CODE_SIGNING_ALLOWED=NO \
+            > xcodebuild.log 2>&1 || { grep -nE "error:|BUILD|ARCHIVE" xcodebuild.log | head -60; tail -40 xcodebuild.log; exit 1; }
+          tail -5 xcodebuild.log
+      - name: Sign and upload to TestFlight
+        if: ${{ inputs.upload }}
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for v in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 APPLE_TEAM_ID; do
+            [ -n "${!v}" ] || { echo "Missing repository secret $v"; exit 1; }
+          done
+          key="$RUNNER_TEMP/AuthKey.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$key"
+          trap 'rm -f "$key"' EXIT
+          options="$RUNNER_TEMP/ExportOptions.plist"
+          plutil -create xml1 "$options"
+          plutil -insert method -string app-store-connect "$options"
+          plutil -insert destination -string upload "$options"
+          plutil -insert signingStyle -string automatic "$options"
+          plutil -insert teamID -string "$APPLE_TEAM_ID" "$options"
+          # a build number Apple has already seen is raised by Xcode
+          plutil -insert manageAppVersionAndBuildNumber -bool YES "$options"
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" -exportOptionsPlist "$options" \
+            -exportPath "$RUNNER_TEMP/export" -allowProvisioningUpdates -authenticationKeyPath "$key" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            > export.log 2>&1 || { grep -nE "error|Error|warning: " export.log | head -60; tail -40 export.log; exit 1; }
+          tail -15 export.log
