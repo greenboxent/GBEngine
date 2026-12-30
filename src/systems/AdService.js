@@ -2,7 +2,7 @@
  * @module systems/AdService
  */
 
-import { AdMob, RewardAdPluginEvents } from '@capacitor-community/admob';
+import { AdMob, InterstitialAdPluginEvents, RewardAdPluginEvents } from '@capacitor-community/admob';
 import { Capacitor } from '@capacitor/core';
 import { Settings } from './SettingsManager.js';
 import { SoundManager } from './SoundManager.js';
@@ -68,6 +68,7 @@ class AdServiceClass {
     constructor() {
         this._initialized       = false;
         this._interstitialReady = false;
+        this._interstitialLoading = false;
         this._rewardedReady     = false;
         /** Only show interstitials at or above this level */
         this._minLevel          = 9;
@@ -178,6 +179,12 @@ class AdServiceClass {
             await Promise.race([AdMob.initialize(), timeout]);
             this._initialized = true;
             console.log('[AdService] initialized');
+            // The next interstitial is loaded once the one on screen is gone, never while it is up: the iOS plugin keeps one ad
+            // per unit ID, so a load during a show replaced the ad being watched (a blank ad with only a close button), and
+            // closing that one then threw the new one away or was never reported (no more ads).
+            const next = () => this._preloadInterstitial();
+            AdMob.addListener(InterstitialAdPluginEvents.Dismissed, next);
+            AdMob.addListener(InterstitialAdPluginEvents.FailedToShow, next);
             // Kick off pre-loading in parallel — don't await so boot isn't delayed
             this._preloadInterstitial();
             this._preloadRewarded();
@@ -214,7 +221,8 @@ class AdServiceClass {
      * @returns {Promise<void>}
      */
     async _preloadInterstitial() {
-        if (!this._initialized) return;
+        if (!this._initialized || this._interstitialLoading) return;
+        this._interstitialLoading = true;
         try {
             await AdMob.prepareInterstitial({ adId: AD_UNITS.interstitial, tagForChildDirectedTreatment: this._childDirected });
             this._interstitialReady = true;
@@ -222,11 +230,14 @@ class AdServiceClass {
         } catch (e) {
             console.warn('[AdService] prepareInterstitial failed:', e?.message ?? e);
             this._interstitialReady = false;
+        } finally {
+            this._interstitialLoading = false;
         }
     }
 
     /**
-     * Show an interstitial ad then preload the next one.
+     * Show an interstitial ad. The next one is preloaded when this one closes.
+     * With none loaded (the last load failed) nothing is shown and a load is tried again.
      * Only shows when level >= MIN_LEVEL (default 9). Pass level=0 to bypass
      * the level check entirely.
      * Silent no-op when not on Android or no ad is loaded.
@@ -237,7 +248,11 @@ class AdServiceClass {
     async showInterstitial(level = 0) {
         if (Settings.adsRemoved) return;
         if (level > 0 && level < this._minLevel) return;
-        if (!this._initialized || !this._interstitialReady) return;
+        if (!this._initialized) return;
+        if (!this._interstitialReady) {
+            this._preloadInterstitial();
+            return;
+        }
         this._interstitialReady = false;
         const sm = SoundManager.getInstance();
         if (sm) sm.pauseMusic();
@@ -249,9 +264,9 @@ class AdServiceClass {
             await Promise.race([AdMob.showInterstitial(), timeout]);
         } catch (e) {
             console.warn('[AdService] showInterstitial failed:', e?.message ?? e);
+            this._preloadInterstitial(); // nothing came up, so no close event will ask for the next one
         } finally {
             if (sm) sm.resumeMusic();
-            this._preloadInterstitial();
         }
     }
 
