@@ -27,6 +27,12 @@ let consentDebug = {};
 let privacyOptionsRequired = false;
 const CONSENT_INFO_TIMEOUT_MS = 10000;
 
+// iOS: an ad loaded in the background while a game was running came up as a black screen with only its close button (every
+// one after the first, on an iPhone SE), while ads loaded just before they were shown all drew. So on Apple devices the ad is
+// loaded when it is asked for, waiting at most this long.
+const FRESH_LOAD_TIMEOUT_MS = 6000;
+const inTime = load => Promise.race([load, new Promise(resolve => setTimeout(resolve, FRESH_LOAD_TIMEOUT_MS))]);
+
 // ---------------------------------------------------------------------------
 // AdService singleton
 // ---------------------------------------------------------------------------
@@ -68,7 +74,7 @@ class AdServiceClass {
     constructor() {
         this._initialized       = false;
         this._interstitialReady = false;
-        this._interstitialLoading = false;
+        this._interstitialLoading = null;
         this._rewardedReady     = false;
         /** Only show interstitials at or above this level */
         this._minLevel          = 9;
@@ -182,11 +188,11 @@ class AdServiceClass {
             // The next interstitial is loaded once the one on screen is gone, never while it is up: the iOS plugin keeps one ad
             // per unit ID, so a load during a show replaced the ad being watched (a blank ad with only a close button), and
             // closing that one then threw the new one away or was never reported (no more ads).
-            const next = () => this._preloadInterstitial();
+            const next = () => { if (!APPLE) this._preloadInterstitial(); };
             AdMob.addListener(InterstitialAdPluginEvents.Dismissed, next);
             AdMob.addListener(InterstitialAdPluginEvents.FailedToShow, next);
             // Kick off pre-loading in parallel — don't await so boot isn't delayed
-            this._preloadInterstitial();
+            if (!APPLE) this._preloadInterstitial();
             this._preloadRewarded();
         } catch (e) {
             // Silently swallowed on browser / non-Android
@@ -221,8 +227,13 @@ class AdServiceClass {
      * @returns {Promise<void>}
      */
     async _preloadInterstitial() {
-        if (!this._initialized || this._interstitialLoading) return;
-        this._interstitialLoading = true;
+        if (!this._initialized) return;
+        this._interstitialLoading ??= this._loadInterstitial().finally(() => { this._interstitialLoading = null; });
+        return this._interstitialLoading;
+    }
+
+    /** @private */
+    async _loadInterstitial() {
         try {
             await AdMob.prepareInterstitial({ adId: AD_UNITS.interstitial, tagForChildDirectedTreatment: this._childDirected });
             this._interstitialReady = true;
@@ -230,8 +241,6 @@ class AdServiceClass {
         } catch (e) {
             console.warn('[AdService] prepareInterstitial failed:', e?.message ?? e);
             this._interstitialReady = false;
-        } finally {
-            this._interstitialLoading = false;
         }
     }
 
@@ -249,8 +258,9 @@ class AdServiceClass {
         if (Settings.adsRemoved) return;
         if (level > 0 && level < this._minLevel) return;
         if (!this._initialized) return;
+        if (APPLE) await inTime(this._preloadInterstitial());
         if (!this._interstitialReady) {
-            this._preloadInterstitial();
+            if (!APPLE) this._preloadInterstitial();
             return;
         }
         this._interstitialReady = false;
@@ -264,7 +274,7 @@ class AdServiceClass {
             await Promise.race([AdMob.showInterstitial(), timeout]);
         } catch (e) {
             console.warn('[AdService] showInterstitial failed:', e?.message ?? e);
-            this._preloadInterstitial(); // nothing came up, so no close event will ask for the next one
+            if (!APPLE) this._preloadInterstitial(); // nothing came up, so no close event will ask for the next one
         } finally {
             if (sm) sm.resumeMusic();
         }
@@ -341,6 +351,8 @@ class AdServiceClass {
     async showRewarded() {
         if (!this._initialized || !this._rewardedReady) return false;
         this._rewardedReady = false;
+        // (a fresh one for the same reason; if this load fails, the one already loaded is shown)
+        if (APPLE) await inTime(AdMob.prepareRewardVideoAd({ adId: AD_UNITS.rewarded, tagForChildDirectedTreatment: this._childDirected }).catch(() => undefined));
         const sm = SoundManager.getInstance();
         if (sm) sm.pauseMusic();
         try {
