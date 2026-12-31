@@ -84,16 +84,6 @@ if (!project.includes('PrivacyInfo.xcprivacy')) {
 }
 writeFileSync(projectPath, project);
 
-// (trial) AdMob interstitials are presented from nil, so the SDK picks the view controller itself, not from Capacitor's: an answer to image ads coming up black.
-const interstitial = 'node_modules/@capacitor-community/admob/ios/Sources/AdMobPlugin/Interstitial/AdInterstitialExecutor.swift';
-if (existsSync(interstitial)) {
-    const swift = readFileSync(interstitial, 'utf8');
-    const patched = swift.replace('ad.present(from: rootViewController)', 'ad.present(from: nil)');
-    if (!patched.includes('ad.present(from: nil)')) { console.error('the AdMob plugin has changed shape: no interstitial present() to patch'); process.exit(1); }
-    writeFileSync(interstitial, patched);
-    console.log('AdMob interstitial: presented from nil');
-}
-
 // 4. Icon and splash screen.
 const assets = 'ios/App/App/Assets.xcassets';
 if (existsSync('config/ios/icon.png')) copyFileSync('config/ios/icon.png', `${assets}/AppIcon.appiconset/AppIcon-512@2x.png`);
