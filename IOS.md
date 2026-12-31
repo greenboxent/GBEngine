@@ -39,3 +39,7 @@ jobs:
 
 For the upload: register the bundle ID, create the app in App Store Connect, make a Team API key with the **Admin** role, and
 put it in the game repository's Actions secrets under those four names.
+
+## Ads are shown upright
+
+A full-screen ad shown with an iPhone sideways came up black with only its close button. `AdService` turns the screen upright for each ad and releases it on close. A game with ads needs `@capacitor/screen-orientation` in its `package.json` and in `capacitor.config.json` `ios.includePlugins`.

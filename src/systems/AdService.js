@@ -3,7 +3,7 @@
  */
 
 import { AdMob, InterstitialAdPluginEvents, RewardAdPluginEvents } from '@capacitor-community/admob';
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Settings } from './SettingsManager.js';
 import { SoundManager } from './SoundManager.js';
 
@@ -32,6 +32,30 @@ const CONSENT_INFO_TIMEOUT_MS = 10000;
 // loaded when it is asked for, waiting at most this long.
 const FRESH_LOAD_TIMEOUT_MS = 6000;
 const inTime = load => Promise.race([load, new Promise(resolve => setTimeout(resolve, FRESH_LOAD_TIMEOUT_MS))]);
+
+// iOS: a full-screen ad shown with the phone sideways comes up black with only its close button (iPhone SE), and draws
+// properly upright. So the screen is turned upright for the ad and let go again when it closes. Needs
+// @capacitor/screen-orientation in the game (and in capacitor.config.json ios.includePlugins); without it nothing turns.
+// (An iPad that allows multitasking ignores this.)
+const Orientation = APPLE ? registerPlugin('ScreenOrientation') : null;
+const TURN_MS = 600;
+let turned = false;
+async function turnUpright() {
+    if (!Orientation || window.innerWidth <= window.innerHeight) return;
+    try {
+        await Orientation.lock({ orientation: 'portrait' });
+        turned = true;
+        console.log('[AdService] turned upright for the ad');
+        await new Promise(resolve => setTimeout(resolve, TURN_MS));
+    } catch (e) {
+        console.warn('[AdService] could not turn the screen:', e?.message ?? e);
+    }
+}
+function letTurn() {
+    if (!turned) return;
+    turned = false;
+    Orientation.unlock().catch(e => console.warn('[AdService] could not release the screen:', e?.message ?? e));
+}
 
 // ---------------------------------------------------------------------------
 // AdService singleton
@@ -188,9 +212,11 @@ class AdServiceClass {
             // The next interstitial is loaded once the one on screen is gone, never while it is up: the iOS plugin keeps one ad
             // per unit ID, so a load during a show replaced the ad being watched (a blank ad with only a close button), and
             // closing that one then threw the new one away or was never reported (no more ads).
-            const next = () => { if (!APPLE) this._preloadInterstitial(); };
+            const next = () => { letTurn(); if (!APPLE) this._preloadInterstitial(); };
             AdMob.addListener(InterstitialAdPluginEvents.Dismissed, next);
             AdMob.addListener(InterstitialAdPluginEvents.FailedToShow, next);
+            AdMob.addListener(RewardAdPluginEvents.Dismissed, letTurn);
+            AdMob.addListener(RewardAdPluginEvents.FailedToShow, letTurn);
             // Kick off pre-loading in parallel — don't await so boot isn't delayed
             if (!APPLE) this._preloadInterstitial();
             this._preloadRewarded();
@@ -258,8 +284,10 @@ class AdServiceClass {
         if (Settings.adsRemoved) return;
         if (level > 0 && level < this._minLevel) return;
         if (!this._initialized) return;
+        await turnUpright(); // (before the load, so the ad asked for is an upright one)
         if (APPLE) await inTime(this._preloadInterstitial());
         if (!this._interstitialReady) {
+            letTurn();
             if (!APPLE) this._preloadInterstitial();
             return;
         }
@@ -274,6 +302,7 @@ class AdServiceClass {
             await Promise.race([AdMob.showInterstitial(), timeout]);
         } catch (e) {
             console.warn('[AdService] showInterstitial failed:', e?.message ?? e);
+            letTurn();
             if (!APPLE) this._preloadInterstitial(); // nothing came up, so no close event will ask for the next one
         } finally {
             if (sm) sm.resumeMusic();
@@ -351,6 +380,7 @@ class AdServiceClass {
     async showRewarded() {
         if (!this._initialized || !this._rewardedReady) return false;
         this._rewardedReady = false;
+        await turnUpright();
         // (a fresh one for the same reason; if this load fails, the one already loaded is shown)
         if (APPLE) await inTime(AdMob.prepareRewardVideoAd({ adId: AD_UNITS.rewarded, tagForChildDirectedTreatment: this._childDirected }).catch(() => undefined));
         const sm = SoundManager.getInstance();
@@ -366,6 +396,7 @@ class AdServiceClass {
         } catch (e) {
             // Throws when the user dismisses early or ad fails to show
             console.warn('[AdService] showRewardVideoAd failed or dismissed:', e?.message ?? e);
+            letTurn();
             return false;
         } finally {
             if (sm) sm.resumeMusic();
