@@ -11,6 +11,13 @@ import { Settings } from './SettingsManager.js';
 const PRODUCT_ID = 'remove_interstitial_ads';
 
 /**
+ * An owned, still valid purchase of the product. Google Play marks it with `purchaseState` "1" (refunded ones linger with
+ * another state); the App Store has no such field and marks a refunded one with a `revocationDate`.
+ */
+const isActive = p => p.productIdentifier === PRODUCT_ID
+    && (Capacitor.getPlatform() === 'ios' ? !p.revocationDate : String(p.purchaseState) === '1');
+
+/**
  * Singleton service managing the "Remove Interstitial Ads" non-consumable
  * in-app purchase via `@capgo/native-purchases`.
  *
@@ -61,9 +68,7 @@ class IAPServiceClass {
             // purchaseState: "1" = PURCHASED, "2" = PENDING, "0" = UNSPECIFIED/voided.
             // Cancelled/refunded test purchases can still appear in queryPurchasesAsync()
             // results but with purchaseState != "1". Only treat state "1" as an active licence.
-            const found = purchases?.some(
-                p => p.productIdentifier === PRODUCT_ID && String(p.purchaseState) === '1'
-            );
+            const found = purchases?.some(isActive);
             console.log('[IAPService] restorePurchases: raw results:', JSON.stringify(
                 (purchases ?? []).map(p => ({ id: p.productIdentifier, state: p.purchaseState }))
             ));
@@ -86,6 +91,21 @@ class IAPServiceClass {
         }
     }
 
+    /**
+     * The player's "Restore Purchase" button (the App Store requires one): asks the store to bring this account's
+     * purchases to this device (on iOS it may ask for the Apple password), then re-checks. True if ads are removed.
+     */
+    async restore() {
+        if (!this.isAvailable) return false;
+        try {
+            await NativePurchases.restorePurchases();
+        } catch (e) {
+            console.warn('[IAPService] restore failed:', e?.message ?? e);
+        }
+        await this.restorePurchases();
+        return !!Settings.adsRemoved;
+    }
+
     // -------------------------------------------------------------------------
     // Debug status  (for on-screen debug panel)
     // -------------------------------------------------------------------------
@@ -104,8 +124,7 @@ class IAPServiceClass {
             });
             const list = purchases ?? [];
             const match = list.find(p => p.productIdentifier === PRODUCT_ID);
-            // purchaseState "1" = PURCHASED (active), "2" = PENDING, "0" = voided/cancelled
-            const found = match != null && String(match.purchaseState) === '1';
+            const found = list.some(isActive);
             const foundRaw = match != null; // appears in list regardless of state
             return {
                 platform: 'native',
@@ -136,7 +155,7 @@ class IAPServiceClass {
                 productIdentifiers: [PRODUCT_ID],
                 productType: PURCHASE_TYPE.INAPP
             });
-            return products?.[0]?.localizedPriceString ?? null;
+            return products?.[0]?.priceString ?? null;
         } catch (e) {
             console.warn('[IAPService] getPrice failed:', e?.message ?? e);
             return null;
@@ -172,7 +191,7 @@ class IAPServiceClass {
                     error: `"${PRODUCT_ID}" not found in Play Console.\nCheck it is Active and app has been uploaded to a track.`
                 };
             }
-            console.log('[IAPService] Product found:', products[0]?.localizedPriceString);
+            console.log('[IAPService] Product found:', products[0]?.priceString);
         } catch (e) {
             const msg = e?.message ?? String(e);
             console.warn('[IAPService] getProducts pre-flight failed:', msg);
@@ -202,9 +221,7 @@ class IAPServiceClass {
                 if (msg.includes('already own') || msg.includes('ITEM_ALREADY_OWNED')) {
                     try {
                         const { purchases } = await NativePurchases.getPurchases({ productType: PURCHASE_TYPE.INAPP });
-                        const active = purchases?.some(
-                            p => p.productIdentifier === PRODUCT_ID && String(p.purchaseState) === '1'
-                        );
+                        const active = purchases?.some(isActive);
                         if (active) {
                             Settings.adsRemoved = true;
                             console.log('[IAPService] ITEM_ALREADY_OWNED — active licence confirmed, granting benefit');
