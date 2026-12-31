@@ -1,6 +1,7 @@
 import Foundation
 import Capacitor
 import UIKit
+import WebKit
 
 // Debug aids, the iOS counterpart of each game's Android DeviceStatsPlugin.java: which device this is, its memory, and a
 // crash log kept in the app's Documents folder (visible in the Files app in test builds: see scripts/ios-config.mjs).
@@ -11,7 +12,8 @@ public class DeviceStatsPlugin: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "info", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "memory", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "log", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "log", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "screenTree", returnType: CAPPluginReturnPromise)
     ]
 
     private let logLimit: UInt64 = 2_000_000 // bytes; rolled over to crashlog.old.txt past this
@@ -81,6 +83,45 @@ public class DeviceStatsPlugin: CAPPlugin, CAPBridgedPlugin {
                 "charging": device.batteryState == .charging || device.batteryState == .full,
                 "thermal": ProcessInfo.processInfo.thermalState.rawValue // 0 nominal .. 3 critical
             ])
+        }
+    }
+
+    /// Debug: where everything on screen is, `delay` seconds from now. For looking at a full-screen ad from outside, with no
+    /// Mac to inspect it with.
+    @objc func screenTree(_ call: CAPPluginCall) {
+        let delay = call.getDouble("delay") ?? 0
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            var lines: [String] = []
+            func rect(_ r: CGRect) -> String { "\(Int(r.origin.x)),\(Int(r.origin.y)) \(Int(r.width))x\(Int(r.height))" }
+            func walk(_ view: UIView, _ depth: Int) {
+                if lines.count >= 90 || depth > 12 { return }
+                var line = String(repeating: " ", count: depth) + String(describing: type(of: view)) + " " + rect(view.convert(view.bounds, to: nil))
+                if view.isHidden { line += " hidden" }
+                if view.alpha < 1 { line += " alpha \(view.alpha)" }
+                if !view.transform.isIdentity { line += " transformed" }
+                if let web = view as? WKWebView {
+                    let scroll = web.scrollView
+                    line += " scrolled \(Int(scroll.contentOffset.x)),\(Int(scroll.contentOffset.y)) content \(Int(scroll.contentSize.width))x\(Int(scroll.contentSize.height))"
+                    lines.append(line)
+                    return // (its insides are WebKit's own)
+                }
+                lines.append(line)
+                for sub in view.subviews { walk(sub, depth + 1) }
+            }
+            lines.append("screen \(rect(UIScreen.main.bounds))")
+            var controller = self.bridge?.viewController?.view.window?.rootViewController ?? self.bridge?.viewController
+            while let shown = controller {
+                lines.append("controller \(String(describing: type(of: shown))) allows \(shown.supportedInterfaceOrientations.rawValue)")
+                controller = shown.presentedViewController
+            }
+            for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+                lines.append("orientation \(scene.interfaceOrientation.rawValue)")
+                for window in scene.windows {
+                    lines.append("window \(rect(window.frame)) level \(window.windowLevel.rawValue)\(window.isHidden ? " hidden" : "")")
+                    walk(window, 1)
+                }
+            }
+            call.resolve(["lines": lines])
         }
     }
 
