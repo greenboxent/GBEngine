@@ -96,11 +96,22 @@ public class DeviceStatsPlugin: CAPPlugin, CAPBridgedPlugin {
         'viewport ' + (viewport ? viewport.content : 'none'),
         'html ' + at(document.documentElement) + ' body ' + (document.body ? at(document.body) : 'none')
       ];
-      const big = [...document.querySelectorAll('body *')].filter(e => { const b = e.getBoundingClientRect(); return b.width >= 50 && b.height >= 50; });
-      for (const e of big.slice(0, 40)) {
+      const all = [...document.querySelectorAll('body *')].filter(e => !/^(SCRIPT|STYLE|META|LINK)$/.test(e.tagName) && !e.parentElement.closest('svg'));
+      out.push(all.length + ' elements');
+      for (const e of all.slice(0, 60)) {
         const style = getComputedStyle(e);
-        out.push(e.tagName + ' ' + at(e) + ' ' + style.position + (style.transform !== 'none' ? ' ' + style.transform : '') + (style.visibility !== 'visible' ? ' ' + style.visibility : ''));
+        let line = e.tagName + ' ' + at(e) + ' ' + style.position;
+        if (style.display === 'none') line += ' display-none';
+        if (style.visibility !== 'visible') line += ' ' + style.visibility;
+        if (style.opacity !== '1') line += ' opacity ' + style.opacity;
+        if (style.transform !== 'none') line += ' ' + style.transform;
+        if (e.tagName === 'IMG') line += ' file ' + e.naturalWidth + 'x' + e.naturalHeight + (e.complete ? '' : ' still loading');
+        if (e.tagName === 'svg') line += ' viewBox ' + e.getAttribute('viewBox') + ' width ' + e.getAttribute('width') + ' height ' + e.getAttribute('height');
+        if (style.backgroundImage.startsWith('url')) line += ' background-image';
+        out.push(line);
       }
+      for (const r of performance.getEntriesByType('resource').slice(-15))
+        out.push('fetched ' + r.initiatorType + ' ' + r.name.split('?')[0].slice(-45) + ' ' + Math.round(r.duration) + 'ms ' + (r.decodedBodySize || '?') + 'b');
       return out.join('\n');
     })()
     """#
