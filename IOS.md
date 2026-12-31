@@ -43,3 +43,7 @@ put it in the game repository's Actions secrets under those four names.
 ## Image interstitials can come up black
 
 On iOS the Google test image ad is drawn 0 wide (black, only the countdown bar and close button) when the picture has to be sized by its height: always on a sideways iPhone SE. It is inside the ad page, not the app. Video ads are not affected: if live ads do it, set the iOS interstitial ad unit to video only in AdMob. (Turning the screen upright for ads was tried and removed: it upset the screen underneath.)
+
+## Capacitor 9
+
+GBEngine needs Capacitor 9 (iOS 16, Android 8, Xcode 27: the workflow builds on `xcode-27`). A game still on Capacitor 8 stays on the tag `capacitor-8`.

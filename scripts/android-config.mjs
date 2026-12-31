@@ -76,7 +76,9 @@ if (keystorePropertiesFile.exists()) {
     buildTypes {`)
         .replace(/(proguardFiles [^\n]*\n)/, `$1            signingConfig signingConfigs.release\n`);
 }
+// (the Capacitor 9 template turns R8 code shrinking on: left off, as it was, until a shrunk release has been tested)
 gradle = gradle
+    .replace(/minifyEnabled true/, 'minifyEnabled false')
     .replace(/versionCode\s+\d+/, `versionCode ${versionCode}`)
     .replace(/versionName\s+"[^"]*"/, `versionName "${version}"`);
 writeFileSync(gradlePath, gradle);
