@@ -40,6 +40,6 @@ jobs:
 For the upload: register the bundle ID, create the app in App Store Connect, make a Team API key with the **Admin** role, and
 put it in the game repository's Actions secrets under those four names.
 
-## Ads are shown upright
+## Image interstitials can come up black
 
-A full-screen ad shown with an iPhone sideways came up black with only its close button. `AdService` turns the screen upright for each ad and releases it on close. A game with ads needs `@capacitor/screen-orientation` in its `package.json` and in `capacitor.config.json` `ios.includePlugins`.
+On iOS the Google test image ad is drawn 0 wide (black, only the countdown bar and close button) when the picture has to be sized by its height: always on a sideways iPhone SE. It is inside the ad page, not the app. Video ads are not affected: if live ads do it, set the iOS interstitial ad unit to video only in AdMob. (Turning the screen upright for ads was tried and removed: it upset the screen underneath.)
